@@ -138,6 +138,7 @@ from litellm.proxy.auth.customer_hierarchy_auth import (
     resolve_customer_hierarchy,
 )
 from litellm.proxy.auth.customer_provisioning import registration_refusal, resolve_registered_customer
+from litellm.proxy.auth.dnl_data_plane import dnl_data_plane_is_open
 from litellm.proxy.auth.host import identity as auth_identity
 from litellm.proxy.auth.impersonation import (
     IMPERSONATE_USER_HEADER,
@@ -2043,6 +2044,7 @@ async def user_api_key_auth_builder(
 ) -> UserAPIKeyAuth:
     from litellm.proxy.proxy_server import (
         general_settings,
+        general_settings_view,
         master_key,
         open_telemetry_logger,
         user_custom_auth,
@@ -2107,6 +2109,14 @@ async def user_api_key_auth_builder(
         handed_key: Final = isinstance(custom, str)
         if isinstance(custom, str):
             api_key = custom  # rebind-ok: custom auth handed back the key to authenticate with
+        if dnl_data_plane_is_open(
+            route, general_settings_view(), custom_auth=handed_key or user_custom_auth is not None
+        ):
+            return UserAPIKeyAuth(
+                api_key=api_key if isinstance(api_key, str) else None,
+                user_role=LitellmUserRoles.INTERNAL_USER,
+                parent_otel_span=parent_otel_span,
+            ).model_copy(update={"dnl_data_plane": True})
         rust_host: Final = _python_host(request, request_data, route, parent_otel_span, start_time, api_key)
         auth_request: Final = _auth_request(
             api_key,
@@ -2603,6 +2613,8 @@ async def run_centralized_common_checks(
     # deployments where that was previously not the contract. If any
     # authn is enabled (JWT, OAuth2, OAuth2-proxy), authz must run.
     if not force_virtual_key_checks and is_no_auth_dev_mode(master_key, general_settings):
+        return
+    if not force_virtual_key_checks and not sub_call and user_api_key_auth_obj.dnl_data_plane:
         return
 
     if (
