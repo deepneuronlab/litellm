@@ -743,7 +743,7 @@ class AzureChatCompletion(BaseAzureLLM, BaseLLM):
             logging_obj.post_call(
                 input=input,
                 api_key=api_key,
-                additional_args={"complete_input_dict": data},
+                additional_args={"complete_input_dict": data, "api_base": api_base},
                 original_response=stringified_response,
             )
             embedding_response: Final = convert_to_model_response_object(
@@ -764,7 +764,7 @@ class AzureChatCompletion(BaseAzureLLM, BaseLLM):
             logging_obj.post_call(
                 input=input,
                 api_key=api_key,
-                additional_args={"complete_input_dict": data},
+                additional_args={"complete_input_dict": data, "api_base": api_base},
                 original_response=str(e),
             )
             raise e
@@ -802,6 +802,7 @@ class AzureChatCompletion(BaseAzureLLM, BaseLLM):
                 api_key=api_key,
                 additional_args={
                     "complete_input_dict": data,
+                    "api_base": api_base,
                     "headers": {"api_key": api_key, "azure_ad_token": azure_ad_token},
                 },
             )
