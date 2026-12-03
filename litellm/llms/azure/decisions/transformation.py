@@ -5,6 +5,7 @@ from typing import Final
 from pydantic import ValidationError
 
 import litellm
+from litellm.llms.azure.chat.gpt_reasoning_transformation import AzureOpenAIGPT5Config
 from litellm.llms.azure.common_utils import (
     BaseAzureLLM,
     cached_azure_ad_token_refresh_provider,
@@ -19,6 +20,9 @@ class AzureDecisionsConfig(OpenAIDecisionsConfig):
     """Azure OpenAI Decisions, with the Azure deployment name in the request body."""
 
     api_key_required = False
+
+    def request_model(self, model: str) -> str:
+        return model.removeprefix(AzureOpenAIGPT5Config.GPT5_SERIES_ROUTE)
 
     def resolve_api_base(self, api_base: str | None) -> str | None:
         return BaseAzureLLM.resolve_azure_api_base(api_base)
