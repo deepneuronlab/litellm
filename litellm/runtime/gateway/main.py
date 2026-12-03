@@ -65,6 +65,7 @@ _proxy_lifespan: Final = app.router.lifespan_context
 async def _gateway_lifespan(
     app_: Starlette, lifespan: Lifespan[Starlette] = _proxy_lifespan
 ) -> AsyncGenerator[Mapping[str, object], None]:
+    app_.state.dnl_non_monolithic = True
     async with AsyncExitStack() as startup:
         token: Final = configure_pool_budget_from_settings.set(True)
         try:

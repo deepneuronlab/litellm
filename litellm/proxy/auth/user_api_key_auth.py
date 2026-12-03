@@ -2109,7 +2109,8 @@ async def user_api_key_auth_builder(
         handed_key: Final = isinstance(custom, str)
         if isinstance(custom, str):
             api_key = custom  # rebind-ok: custom auth handed back the key to authenticate with
-        if dnl_data_plane_is_open(
+        app_state: Final = getattr(request.scope.get("app"), "state", None)
+        if not getattr(app_state, "dnl_non_monolithic", False) and dnl_data_plane_is_open(
             route, general_settings_view(), custom_auth=handed_key or user_custom_auth is not None
         ):
             return UserAPIKeyAuth(
