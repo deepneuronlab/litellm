@@ -1,7 +1,11 @@
+import re
 from collections.abc import Mapping
+from functools import lru_cache
 from typing import Final
 
-from litellm.proxy.auth.route_checks import RouteChecks
+import regex
+
+from litellm._logging import verbose_proxy_logger
 
 _DNL_DATA_PLANE_ROUTES: Final = (
     "/engines/{model}/chat/completions",
@@ -149,4 +153,41 @@ def dnl_data_plane_is_open(route: str, settings: Mapping[str, object], *, custom
         return False
     if any(settings.get(key) for key in ("enable_jwt_auth", "enable_oauth2_auth", "enable_oauth2_proxy_auth")):
         return False
+    from litellm.proxy.auth.route_checks import RouteChecks
+
     return RouteChecks.check_route_access(route=route, allowed_routes=_DNL_DATA_PLANE_ROUTES)
+
+
+_ALIAS_SHAPE: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_ALIAS_TIMEOUT_SECONDS: Final = 0.01
+
+
+@lru_cache(maxsize=8)
+def _alias_pattern(pattern: str) -> regex.Pattern[str] | None:
+    try:
+        return regex.compile(pattern)
+    except regex.error:
+        verbose_proxy_logger.error("Invalid dnl_logged_key_alias_pattern; spend-log keys stay hashed")
+        return None
+
+
+def dnl_service_alias(bearer: object, settings: Mapping[str, object]) -> str | None:
+    pattern: Final = settings.get("dnl_logged_key_alias_pattern")
+    if not isinstance(pattern, str) or not pattern or not isinstance(bearer, str) or not _ALIAS_SHAPE.fullmatch(bearer):
+        return None
+    compiled: Final = _alias_pattern(pattern)
+    if compiled is None:
+        return None
+    try:
+        return bearer if compiled.fullmatch(bearer, timeout=_ALIAS_TIMEOUT_SECONDS) else None
+    except TimeoutError:
+        return None
+
+
+def dnl_spend_log_alias(metadata: Mapping[str, object]) -> str | None:
+    alias: Final = metadata.get("user_api_key_alias")
+    if metadata.get("user_api_key_dnl_bypass") is not True or alias != metadata.get("user_api_key_hash"):
+        return None
+    from litellm.proxy.proxy_server import general_settings_view
+
+    return dnl_service_alias(alias, general_settings_view())

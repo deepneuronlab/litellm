@@ -68,6 +68,7 @@ from litellm.proxy._types import (
     SpendLogsPayload,
     SpendLogsRouterMetadata,
 )
+from litellm.proxy.auth.dnl_data_plane import dnl_spend_log_alias
 from litellm.proxy.route_llm_request import GENERATE_CONTENT_SPEND_ENDPOINTS, ProxyModelNotFoundError
 from litellm.proxy.spend_tracking.rust_spend_log_rows import spendlogs_payload_rust, uses_spend_logs_ledger
 from litellm.proxy.utils import PrismaClient, hash_token, query_raw_within_statement_timeout
@@ -374,8 +375,11 @@ def _get_spend_logs_metadata(  # pyright: ignore[reportUnusedFunction]  # shared
         and _is_non_secret_key_value(_trusted_hash, key_alias=_key_alias)
         and _trusted_hash == _raw_key
     )
-    clean_metadata["user_api_key"] = redact_logged_api_key(
-        _raw_key, already_redacted=_already_redacted, key_alias=_key_alias
+    alias: Final = dnl_spend_log_alias(metadata)
+    clean_metadata["user_api_key"] = (
+        alias
+        if alias is not None and _raw_key == alias
+        else redact_logged_api_key(_raw_key, already_redacted=_already_redacted, key_alias=_key_alias)
     )
     clean_metadata["applied_guardrails"] = applied_guardrails
     clean_metadata["batch_models"] = batch_models

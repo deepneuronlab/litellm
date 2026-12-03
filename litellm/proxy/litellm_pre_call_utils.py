@@ -2278,6 +2278,8 @@ class LiteLLMProxyRequestSetup:
 
     @staticmethod
     def get_logged_api_key(user_api_key_dict: UserAPIKeyAuth) -> str | None:
+        if user_api_key_dict.dnl_logged_alias is not None:
+            return user_api_key_dict.dnl_logged_alias
         if user_api_key_dict.is_session_token and user_api_key_dict.key_alias:
             return user_api_key_dict.key_alias
         return user_api_key_dict.api_key
@@ -2291,7 +2293,7 @@ class LiteLLMProxyRequestSetup:
         customer: Final = user_api_key_dict.customer_hierarchy
         user_api_key_logged_metadata: Final = StandardLoggingUserAPIKeyMetadata(
             user_api_key_hash=LiteLLMProxyRequestSetup.get_logged_api_key(user_api_key_dict),
-            user_api_key_alias=user_api_key_dict.key_alias,
+            user_api_key_alias=user_api_key_dict.dnl_logged_alias or user_api_key_dict.key_alias,
             user_api_key_spend=user_api_key_dict.spend,
             user_api_key_max_budget=user_api_key_dict.max_budget,
             user_api_key_user_spend=user_api_key_dict.user_spend,
@@ -2334,6 +2336,8 @@ class LiteLLMProxyRequestSetup:
             ),
             user_api_key_auth_metadata=auth_metadata,
         )
+        if user_api_key_dict.dnl_logged_alias is not None:
+            return {**user_api_key_logged_metadata, "user_api_key_dnl_bypass": True}
         return user_api_key_logged_metadata
 
     @staticmethod
@@ -2400,6 +2404,7 @@ class LiteLLMProxyRequestSetup:
                 for key, value in incoming_metadata.items()
                 if key not in ("user_api_key_app_id", "user_api_key_app_alias", "user_api_key_app_group_id")
             }
+        data[_metadata_variable_name].pop("user_api_key_dnl_bypass", None)
         data[_metadata_variable_name].update(user_api_key_logged_metadata)
         data[_metadata_variable_name]["user_api_key"] = LiteLLMProxyRequestSetup.get_logged_api_key(user_api_key_dict)
 

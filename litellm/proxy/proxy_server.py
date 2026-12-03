@@ -19955,7 +19955,9 @@ async def async_queue_request(
         _headers: Final = safe_get_request_headers(request).copy()
         _headers.pop("authorization", None)  # do not store the original `sk-..` api key in the db
         queued_metadata["headers"] = _headers
-        queued_metadata["user_api_key_alias"] = getattr(user_api_key_dict, "key_alias", None)
+        queued_metadata["user_api_key_alias"] = user_api_key_dict.dnl_logged_alias or user_api_key_dict.key_alias
+        if user_api_key_dict.dnl_logged_alias is not None:
+            queued_metadata["user_api_key_dnl_bypass"] = True
         queued_metadata["user_api_key_user_id"] = user_api_key_dict.user_id
         queued_metadata["user_api_key_team_id"] = getattr(user_api_key_dict, "team_id", None)
         queued_metadata["user_api_key_object_permission_id"] = getattr(user_api_key_dict, "object_permission_id", None)

@@ -2687,6 +2687,9 @@ class ConfigGeneralSettings(LiteLLMPydanticObjectBase):
     dnl_unauthenticated_llm_routes: bool | None = Field(
         None, description="allow anonymous requests on the frozen DNL inference route allowlist"
     )
+    dnl_logged_key_alias_pattern: str | None = Field(
+        None, description="full-match regex for DNL service aliases that can appear in spend logs"
+    )
     dangerously_permit_weak_or_unset_master_key: bool | None = Field(
         None,
         description="local development only: start even when master_key is unset, empty, or a publicly known default",

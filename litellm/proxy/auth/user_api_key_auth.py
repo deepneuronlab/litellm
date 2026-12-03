@@ -138,7 +138,7 @@ from litellm.proxy.auth.customer_hierarchy_auth import (
     resolve_customer_hierarchy,
 )
 from litellm.proxy.auth.customer_provisioning import registration_refusal, resolve_registered_customer
-from litellm.proxy.auth.dnl_data_plane import dnl_data_plane_is_open
+from litellm.proxy.auth.dnl_data_plane import dnl_data_plane_is_open, dnl_service_alias
 from litellm.proxy.auth.host import identity as auth_identity
 from litellm.proxy.auth.impersonation import (
     IMPERSONATE_USER_HEADER,
@@ -2110,14 +2110,15 @@ async def user_api_key_auth_builder(
         if isinstance(custom, str):
             api_key = custom  # rebind-ok: custom auth handed back the key to authenticate with
         app_state: Final = getattr(request.scope.get("app"), "state", None)
+        dnl_settings: Final = general_settings_view()
         if not getattr(app_state, "dnl_non_monolithic", False) and dnl_data_plane_is_open(
-            route, general_settings_view(), custom_auth=handed_key or user_custom_auth is not None
+            route, dnl_settings, custom_auth=handed_key or user_custom_auth is not None
         ):
             return UserAPIKeyAuth(
                 api_key=api_key if isinstance(api_key, str) else None,
                 user_role=LitellmUserRoles.INTERNAL_USER,
                 parent_otel_span=parent_otel_span,
-            ).model_copy(update={"dnl_data_plane": True})
+            ).model_copy(update={"dnl_data_plane": True, "dnl_logged_alias": dnl_service_alias(api_key, dnl_settings)})
         rust_host: Final = _python_host(request, request_data, route, parent_otel_span, start_time, api_key)
         auth_request: Final = _auth_request(
             api_key,

@@ -57,6 +57,7 @@ from litellm.litellm_core_utils.ptu_pricing import azure_spillover
 from litellm.litellm_core_utils.safe_json_dumps import safe_dumps, strip_null_bytes
 from litellm.llms.anthropic.common_utils import resolve_used_client_oauth_token
 from litellm.proxy._types import SpendLogsPayload, SpendLogsRouterMetadata
+from litellm.proxy.auth.dnl_data_plane import dnl_spend_log_alias
 from litellm.proxy.route_llm_request import ProxyModelNotFoundError
 from litellm.proxy.spend_tracking import spend_tracking_utils
 from litellm.proxy.spend_tracking.spend_log_error_logger import spend_log_error
@@ -805,15 +806,23 @@ def logging_payload(
         and _is_non_secret_key_value(_trusted_hash, key_alias=_key_alias)
         and _trusted_hash == api_key
     )
-    api_key = redact_logged_api_key(api_key, already_redacted=_key_already_redacted, key_alias=_key_alias) or ""
+    dnl_alias: Final = dnl_spend_log_alias(metadata)
+    api_key = (
+        dnl_alias
+        if dnl_alias is not None and api_key == dnl_alias
+        else redact_logged_api_key(api_key, already_redacted=_key_already_redacted, key_alias=_key_alias) or ""
+    )
 
     if (
         standard_logging_payload is not None
     ):  # [TODO] migrate completely to sl payload. currently missing pass-through endpoint data
+        payload_key: Final = standard_logging_payload["metadata"].get("user_api_key_hash")
+        payload_alias: Final = dnl_alias if dnl_alias is not None and payload_key == dnl_alias else None
         api_key = (
             api_key
+            or payload_alias
             or redact_logged_api_key(
-                standard_logging_payload["metadata"].get("user_api_key_hash"),
+                payload_key,
                 already_redacted=True,
                 key_alias=standard_logging_payload["metadata"].get("user_api_key_alias"),
             )
