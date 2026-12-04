@@ -173,7 +173,9 @@ def _alias_pattern(pattern: str) -> regex.Pattern[str] | None:
 
 def dnl_service_alias(bearer: object, settings: Mapping[str, object]) -> str | None:
     pattern: Final = settings.get("dnl_logged_key_alias_pattern")
-    if not isinstance(pattern, str) or not pattern or not isinstance(bearer, str) or not _ALIAS_SHAPE.fullmatch(bearer):
+    if not isinstance(pattern, str) or not pattern:
+        return None
+    if not isinstance(bearer, str) or not _ALIAS_SHAPE.fullmatch(bearer):
         return None
     compiled: Final = _alias_pattern(pattern)
     if compiled is None:
