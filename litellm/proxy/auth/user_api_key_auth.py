@@ -2116,7 +2116,7 @@ async def user_api_key_auth_builder(
             route, dnl_settings, custom_auth=handed_key or user_custom_auth is not None
         ):
             return UserAPIKeyAuth(
-                api_key=api_key if isinstance(api_key, str) else None,
+                api_key=api_key,
                 user_role=LitellmUserRoles.INTERNAL_USER,
                 parent_otel_span=parent_otel_span,
             ).model_copy(update={"dnl_data_plane": True, "dnl_logged_alias": dnl_service_alias(api_key, dnl_settings)})

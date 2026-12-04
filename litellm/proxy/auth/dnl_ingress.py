@@ -6,7 +6,7 @@ if TYPE_CHECKING:
 
 
 def restrict_dnl_ingress(app: "Starlette") -> None:
-    app.state.dnl_settings_forbidden = True
+    app.state.dnl_settings_forbidden = True  # rebind-ok: attach the ingress policy to this app instance
 
 
 def dnl_ingress_is_restricted(app_state: object) -> bool:

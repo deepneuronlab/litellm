@@ -63,6 +63,7 @@ from litellm.proxy.spend_tracking import spend_tracking_utils
 from litellm.proxy.spend_tracking.spend_log_error_logger import spend_log_error
 from litellm.proxy.spend_tracking.spend_tracking_utils import (
     _CUSTOMER_METADATA_ADAPTER,
+    _EMPTY_SPEND_METADATA,
     _OBJECT_LIST,
     _OBJECT_MAPPING,
     _REQUEST_BODY_ADAPTER,
@@ -790,8 +791,6 @@ def logging_payload(
         dict(litellm_params) if isinstance(litellm_params, Mapping) else litellm_params
     )
 
-    api_key = metadata.get("user_api_key", "")
-
     standard_logging_prompt_tokens: int = 0
     standard_logging_completion_tokens: int = 0
     standard_logging_total_tokens: int = 0
@@ -799,32 +798,40 @@ def logging_payload(
         standard_logging_prompt_tokens = standard_logging_payload.get("prompt_tokens", 0)
         standard_logging_completion_tokens = standard_logging_payload.get("completion_tokens", 0)
         standard_logging_total_tokens = standard_logging_payload.get("total_tokens", 0)
-    _trusted_hash = metadata.get("user_api_key_hash")
-    _key_alias = metadata.get("user_api_key_alias")
+    key_metadata: Final = cast("Mapping[str, object]", metadata)  # cast-ok: read the legacy metadata without copying it
+    raw_key: Final = key_metadata.get("user_api_key")
+    _trusted_hash: Final = key_metadata.get("user_api_key_hash")
+    _key_alias: Final = key_metadata.get("user_api_key_alias")
     _key_already_redacted = (
         isinstance(_trusted_hash, str)
         and _is_non_secret_key_value(_trusted_hash, key_alias=_key_alias)
-        and _trusted_hash == api_key
+        and _trusted_hash == raw_key
     )
-    dnl_alias: Final = dnl_spend_log_alias(metadata)
+    dnl_alias: Final = dnl_spend_log_alias(key_metadata)
     api_key = (
         dnl_alias
-        if dnl_alias is not None and api_key == dnl_alias
-        else redact_logged_api_key(api_key, already_redacted=_key_already_redacted, key_alias=_key_alias) or ""
+        if dnl_alias is not None and raw_key == dnl_alias
+        else redact_logged_api_key(
+            raw_key if isinstance(raw_key, str) else None,
+            already_redacted=_key_already_redacted,
+            key_alias=_key_alias,
+        )
+        or ""
     )
 
     if (
         standard_logging_payload is not None
     ):  # [TODO] migrate completely to sl payload. currently missing pass-through endpoint data
-        payload_key: Final = standard_logging_payload["metadata"].get("user_api_key_hash")
+        payload_metadata: Final = as_str_mapping(standard_logging_payload["metadata"]) or _EMPTY_SPEND_METADATA
+        payload_key: Final = payload_metadata.get("user_api_key_hash")
         payload_alias: Final = dnl_alias if dnl_alias is not None and payload_key == dnl_alias else None
         api_key = (
             api_key
             or payload_alias
             or redact_logged_api_key(
-                payload_key,
+                payload_key if isinstance(payload_key, str) else None,
                 already_redacted=True,
-                key_alias=standard_logging_payload["metadata"].get("user_api_key_alias"),
+                key_alias=payload_metadata.get("user_api_key_alias"),
             )
             or ""
         )
