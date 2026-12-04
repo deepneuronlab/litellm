@@ -6673,6 +6673,36 @@ def test_mixed_embedding_group_keeps_openai_limit_when_gemini_count_fails() -> N
     assert [deployment["litellm_params"]["model"] for deployment in kept] == ["gemini/gemini-embedding-001"]
 
 
+def test_mixed_embedding_group_keeps_openai_check_when_titan_cannot_count_token_batch() -> None:
+    router: Final = Router(
+        model_list=[
+            {
+                "model_name": "embedding-precheck",
+                "litellm_params": {"model": "text-embedding-3-large", "api_key": "test-key"},
+                "model_info": {"max_input_tokens": 3},
+            },
+            {
+                "model_name": "embedding-precheck",
+                "litellm_params": {"model": "bedrock/amazon.titan-embed-image-v1", "api_key": "test-key"},
+                "model_info": {"max_input_tokens": 100},
+            },
+        ],
+        enable_pre_call_checks=True,
+        num_retries=0,
+    )
+    token_batch: Final = [[11, 12, 13, 14]]
+    assert router._count_embedding_tokens_for_layout(token_batch, "titan_image") is None
+    kept: Final = router._pre_call_checks(
+        model="embedding-precheck",
+        healthy_deployments=router.model_list,
+        input=token_batch,
+        request_kwargs={"_litellm_is_embedding": _EMBEDDING_REQUEST},
+    )
+    assert [deployment["litellm_params"]["model"] for deployment in kept] == [
+        "bedrock/amazon.titan-embed-image-v1"
+    ]
+
+
 def test_client_supplied_embedding_marker_keeps_responses_accounting() -> None:
     router: Final = _embedding_context_router()
     request_kwargs: Final = {"_litellm_is_embedding": True, "instructions": "be terse " * 20}

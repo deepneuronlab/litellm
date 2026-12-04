@@ -477,7 +477,6 @@ def _count_openai_embedding_part_tokens(part: object, count_function: TokenCount
 
 
 def _count_gemini_embedding_part_tokens(part: object, count_function: TokenCounterFunction) -> int:
-    """Read the part the way the Gemini request transform does: text, or media from a string or file block."""
     from litellm.llms.vertex_ai.gemini_embeddings.batch_embed_content_transformation import (
         embedding_element_source,
         embedding_source_kind,
