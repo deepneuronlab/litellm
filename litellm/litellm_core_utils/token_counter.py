@@ -556,7 +556,6 @@ def _count_voyage_item_tokens(item: object, count_function: TokenCounterFunction
 
 
 def _count_voyage_block_tokens(block: Mapping[str, object], count_function: TokenCounterFunction) -> int:
-    """Voyage keeps text and image_url blocks and accepts its own image_base64 block."""
     match block.get("type"):
         case "text":
             return count_function(str(block.get("text", "")))

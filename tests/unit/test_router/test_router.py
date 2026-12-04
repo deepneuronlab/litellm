@@ -6663,6 +6663,7 @@ def test_mixed_embedding_group_keeps_openai_limit_when_gemini_count_fails() -> N
     )
     data_uri: Final = "data:text/plain;base64," + base64.b64encode(b"hello world " * 20).decode()
     assert litellm.token_counter(text=data_uri) > 3
+    assert router._count_embedding_tokens_for_layout(data_uri, "media_strings") is None
     kept: Final = router._pre_call_checks(
         model="embedding-precheck",
         healthy_deployments=router.model_list,
