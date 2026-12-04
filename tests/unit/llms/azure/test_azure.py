@@ -299,15 +299,18 @@ def test_get_azure_ad_token_from_username_password(mock_get_bearer_token_provide
 
 
 def test_azure_embedding_records_the_provider_endpoint_for_spend_logs() -> None:
+    from litellm.proxy.spend_tracking.spend_tracking_utils import get_logging_payload
+
     endpoint: Final = "https://embedding.openai.azure.com/"
     model: Final = "text-embedding-3-large"
     api_version: Final = "2025-03-01-preview"
+    stamp: Final = datetime(2026, 1, 1, tzinfo=timezone.utc)
     logging_obj: Final = LiteLLMLoggingObj(
         model=f"azure/{model}",
         messages=[],
         stream=False,
         call_type="embedding",
-        start_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        start_time=stamp,
         litellm_call_id="embedding-spend-test",
         function_id="embedding-spend-test",
     )
@@ -329,7 +332,7 @@ def test_azure_embedding_records_the_provider_endpoint_for_spend_logs() -> None:
         azure_endpoint=endpoint,
         http_client=httpx.Client(transport=httpx.MockTransport(upstream)),
     ) as client:
-        AzureChatCompletion().embedding(
+        response: Final = AzureChatCompletion().embedding(
             model=model,
             input=["hello"],
             api_base=endpoint,
@@ -343,7 +346,8 @@ def test_azure_embedding_records_the_provider_endpoint_for_spend_logs() -> None:
             litellm_params={},
         )
 
-    assert logging_obj.model_call_details["litellm_params"]["api_base"] == endpoint
+    payload: Final = get_logging_payload(logging_obj.model_call_details, response, stamp, stamp)
+    assert payload["api_base"] == endpoint
 
 
 def test_azure_openai_gpt_4o_naming(monkeypatch):
