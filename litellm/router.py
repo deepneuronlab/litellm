@@ -12989,7 +12989,7 @@ class Router:
     ) -> tuple[EmbeddingTokenLayout, int] | None:
         try:
             return layout, count_embedding_input_tokens(embedding_input, layout)
-        except Exception as error:
+        except ValueError as error:
             verbose_router_logger.error(
                 "litellm.router.py::_count_embedding_pre_call_check_tokens: failed for layout %s (%s)",
                 layout,
