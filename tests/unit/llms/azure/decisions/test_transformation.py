@@ -95,6 +95,21 @@ async def test_azure_decisions_uses_entra_token_and_openai_wire_format(
     assert response._hidden_params["custom_llm_provider"] == "azure"
 
 
+async def test_azure_decisions_sends_the_deployment_name_and_prices_the_returned_model(
+    monkeypatch: pytest.MonkeyPatch, respx_mock: respx.MockRouter
+) -> None:
+    priced_model: Final = "azure/decisions-test-model"
+    monkeypatch.setitem(litellm.model_cost, priced_model, {"input_cost_per_token": 0.001})
+    route: Final = respx_mock.post(_URL).respond(json={**_RESPONSE, "model": "decisions-test-model"})
+
+    response: Final = await call_decisions(
+        True, False, {"model": "azure/gpt5_series/luna-deployment", "api_key": "synthetic-azure"}
+    )
+
+    assert json.loads(route.calls.last.request.content)["model"] == "luna-deployment"
+    assert response._hidden_params["provider_response_model"] == priced_model
+
+
 @pytest.mark.parametrize("is_async", (False, True))
 @pytest.mark.parametrize("systemone", (False, True))
 async def test_default_credential_refreshes_without_opt_in(

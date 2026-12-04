@@ -282,12 +282,14 @@ pub async fn router_model_info(
     };
 
     if provider == "azure" && base_model.is_null() {
+        let metadata_model = resolved_model.strip_prefix("gpt5_series/");
+        let lookup_model = metadata_model.unwrap_or(&resolved_model);
         // Router init registers every deployment name into the cost map as a zeroed stub, so
         // membership alone cannot tell a resolvable name apart; it needs usable limits or costs.
-        let fallback_key = if resolved_model.starts_with("azure/") {
-            resolved_model.clone()
+        let fallback_key = if lookup_model.starts_with("azure/") {
+            lookup_model.to_owned()
         } else {
-            format!("azure/{resolved_model}")
+            format!("azure/{lookup_model}")
         };
         let resolves = match cost_entry(host, &fallback_key, false).await? {
             Some(Value::Object(entry)) if !is_opaque(&Value::Object(entry.clone())) => {
@@ -297,11 +299,23 @@ pub async fn router_model_info(
             _ => false,
         };
         if resolves {
+            if let Some(metadata_model) = metadata_model {
+                model = Value::String(metadata_model.to_owned());
+            }
             log(
                 host,
                 LogLevel::Debug,
                 format!(
                     "Azure deployment '{resolved_model}' has no base_model set; using '{fallback_key}' from the model cost map for max tokens, cost tracking, etc."
+                ),
+            )
+            .await?;
+        } else if metadata_model.is_some() {
+            log(
+                host,
+                LogLevel::Debug,
+                format!(
+                    "Azure deployment '{resolved_model}' is not in the model cost map; using its registered deployment metadata."
                 ),
             )
             .await?;
@@ -577,6 +591,7 @@ pub async fn deployment_model_info(
 mod tests {
     use std::{collections::BTreeMap, sync::Mutex};
 
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -657,6 +672,45 @@ mod tests {
             json!({"key": "gpt-4o", "max_input_tokens": 100, "input_cost_per_token": 2.0, "id": "d"})
         );
         assert_eq!(merged.user_keys, vec!["id", "input_cost_per_token"]);
+    }
+
+    #[rstest]
+    #[case("gpt5_series/gpt-5.2", 100, false)]
+    #[case("gpt5_series/gpt-6-luna-dz", 200, false)]
+    #[case("custom-gpt5_series/gpt-5.2", 200, true)]
+    #[tokio::test]
+    async fn azure_router_metadata_uses_the_catalog_or_registered_deployment(
+        #[case] model: &str,
+        #[case] max_input_tokens: u64,
+        #[case] logs_error: bool,
+    ) {
+        let host = Catalog {
+            rows: BTreeMap::from([
+                ("azure/gpt-5.2".to_owned(), json!({"max_input_tokens": 100})),
+                (format!("azure/{model}"), json!({"max_input_tokens": 0})),
+            ]),
+            provider: (model.to_owned(), "azure".to_owned()),
+            user_model_info: if max_input_tokens == 200 {
+                json!({"max_input_tokens": 200})
+            } else {
+                Value::Null
+            },
+            ..Catalog::default()
+        };
+        let query = RouterModelInfoQuery {
+            params_model: format!("azure/{model}"),
+            ..RouterModelInfoQuery::default()
+        };
+        let merged = router_model_info(&host, &query).await.unwrap().unwrap();
+        assert_eq!(merged.info["max_input_tokens"], json!(max_input_tokens));
+        assert_eq!(
+            host.lookups
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|lookup| lookup["lookup"] == "log" && lookup["level"] == "error"),
+            logs_error
+        );
     }
 
     #[tokio::test]

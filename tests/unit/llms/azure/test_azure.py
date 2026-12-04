@@ -5,6 +5,7 @@ import json
 import os
 import time
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Final
 from unittest.mock import ANY, MagicMock, patch
 
@@ -19,6 +20,7 @@ from litellm import completion
 from litellm.litellm_core_utils.litellm_logging import Logging as LiteLLMLoggingObj
 from litellm.llms.azure.azure import AzureChatCompletion
 from litellm.llms.azure.common_utils import process_azure_headers
+from litellm.types.utils import EmbeddingResponse
 
 
 class _FakeRawResponse:
@@ -294,6 +296,58 @@ def test_get_azure_ad_token_from_username_password(mock_get_bearer_token_provide
     mock_get_bearer_token_provider.assert_called_once_with(ANY, "https://cognitiveservices.azure.com/.default")
 
     assert result() == "mock-token"
+
+
+def test_azure_embedding_records_the_provider_endpoint_for_spend_logs() -> None:
+    from litellm.proxy.spend_tracking.spend_tracking_utils import get_logging_payload
+
+    endpoint: Final = "https://embedding.openai.azure.com/"
+    model: Final = "text-embedding-3-large"
+    api_version: Final = "2025-03-01-preview"
+    stamp: Final = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    logging_obj: Final = LiteLLMLoggingObj(
+        model=f"azure/{model}",
+        messages=[],
+        stream=False,
+        call_type="embedding",
+        start_time=stamp,
+        litellm_call_id="embedding-spend-test",
+        function_id="embedding-spend-test",
+    )
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "object": "list",
+                "model": model,
+                "data": [{"object": "embedding", "embedding": [0.25, 0.75], "index": 0}],
+                "usage": {"prompt_tokens": 1, "total_tokens": 1},
+            },
+        )
+
+    with AzureOpenAI(
+        api_key="fixture-key",
+        api_version=api_version,
+        azure_endpoint=endpoint,
+        http_client=httpx.Client(transport=httpx.MockTransport(upstream)),
+    ) as client:
+        response: Final = AzureChatCompletion().embedding(
+            model=model,
+            input=["hello"],
+            api_base=endpoint,
+            api_version=api_version,
+            timeout=1,
+            logging_obj=logging_obj,
+            model_response=EmbeddingResponse(),
+            optional_params={},
+            api_key="fixture-key",
+            client=client,
+            litellm_params={},
+        )
+
+    payload: Final = get_logging_payload(logging_obj.model_call_details, response, stamp, stamp)
+    assert payload["api_base"] == endpoint
 
 
 def test_azure_openai_gpt_4o_naming(monkeypatch):

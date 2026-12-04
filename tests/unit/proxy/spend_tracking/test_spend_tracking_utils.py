@@ -5382,6 +5382,55 @@ def test_get_logging_payload_keeps_master_key_alias_readable():
     assert parsed_meta["user_api_key"] == LITELLM_PROXY_MASTER_KEY_ALIAS
 
 
+@pytest.mark.parametrize("ledger", (False, True))
+@pytest.mark.parametrize(
+    ("bearer", "approved_alias", "pattern", "expected_readable"),
+    (
+        ("test-worker", "test-worker", "test-worker", True),
+        ("test-worker", None, "test-worker", False),
+        ("test-worker", "test-worker", "different-service", False),
+        ("test-worker", "test-worker", "[", False),
+        ("test-private", "test-worker", "test-.*", False),
+    ),
+)
+def test_dnl_spend_logs_only_preserve_the_validated_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    ledger: bool,
+    bearer: str,
+    approved_alias: str | None,
+    pattern: str,
+    expected_readable: bool,
+) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.spend_tracking.spend_logs_ledger_setting import capture_spend_logs_ledger_setting
+
+    monkeypatch.setattr(proxy_server, "general_settings", {"dnl_logged_key_alias_pattern": pattern})
+    reset: Final = capture_spend_logs_ledger_setting({"use_spend_logs_ledger": ledger})
+    try:
+        auth: Final = UserAPIKeyAuth(api_key=bearer).model_copy(update={"dnl_logged_alias": approved_alias})
+        data: Final = LiteLLMProxyRequestSetup.add_user_api_key_auth_to_request_metadata(
+            data={"metadata": {"user_api_key_dnl_bypass": True, "user_api_key_alias": bearer}},
+            user_api_key_dict=auth,
+            _metadata_variable_name="metadata",
+        )
+        stamp: Final = datetime.datetime(2026, 1, 1, tzinfo=timezone.utc)
+        payload: Final = get_logging_payload(
+            kwargs={
+                "model": "openai/gpt-4.1",
+                "call_type": "acompletion",
+                "litellm_params": {"metadata": {**data["metadata"], "user_api_key": bearer}},
+            },
+            response_obj=Exception("error"),
+            start_time=stamp,
+            end_time=stamp,
+        )
+    finally:
+        reset()
+    expected: Final = bearer if expected_readable else hash_token(bearer)
+    assert payload["api_key"] == expected
+    assert json.loads(payload["metadata"])["user_api_key"] == expected
+
+
 @pytest.mark.parametrize(
     "service_account",
     [LITTELM_INTERNAL_HEALTH_SERVICE_ACCOUNT_NAME, LITTELM_CLI_SERVICE_ACCOUNT_NAME],

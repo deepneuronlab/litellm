@@ -23,6 +23,7 @@ from starlette.types import Lifespan
 # CLI flow does this in proxy_cli.py; we bypass proxy_cli by uvicorn'ing the
 # app directly, so without this Prisma initializes with the placeholder URL
 # and every DB-needing endpoint returns "Database not connected".
+from litellm.proxy.auth.dnl_ingress import restrict_dnl_ingress
 from litellm.proxy.db.connection_budget import configure_pool_budget_from_settings
 from litellm.proxy.db.db_url_settings import DatabaseURLSettings
 
@@ -65,6 +66,7 @@ _proxy_lifespan: Final = app.router.lifespan_context
 async def _gateway_lifespan(
     app_: Starlette, lifespan: Lifespan[Starlette] = _proxy_lifespan
 ) -> AsyncGenerator[Mapping[str, object], None]:
+    restrict_dnl_ingress(app_)
     async with AsyncExitStack() as startup:
         token: Final = configure_pool_budget_from_settings.set(True)
         try:

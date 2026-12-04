@@ -68,6 +68,7 @@ from litellm.proxy._types import (
     SpendLogsPayload,
     SpendLogsRouterMetadata,
 )
+from litellm.proxy.auth.dnl_data_plane import dnl_spend_log_alias
 from litellm.proxy.route_llm_request import GENERATE_CONTENT_SPEND_ENDPOINTS, ProxyModelNotFoundError
 from litellm.proxy.spend_tracking.rust_spend_log_rows import spendlogs_payload_rust, uses_spend_logs_ledger
 from litellm.proxy.utils import PrismaClient, hash_token, query_raw_within_statement_timeout
@@ -101,6 +102,7 @@ if TYPE_CHECKING:
 
 
 _TENANT_PROMPT_STORAGE_FIELDS: Final = ("user_api_key_metadata", "user_api_key_team_metadata")
+_EMPTY_SPEND_METADATA: Final = MappingProxyType[str, object]({})
 _SPEND_LOGS_PRIVACY_METADATA_ADAPTER: Final[TypeAdapter[Mapping[str, object] | None]] = TypeAdapter(
     Mapping[str, object] | None
 )
@@ -367,15 +369,19 @@ def _get_spend_logs_metadata(  # pyright: ignore[reportUnusedFunction]  # shared
         user_api_key_user_email=_stored_user_email(metadata),
     )
     _raw_key: Final = clean_metadata.get("user_api_key")
-    _trusted_hash: Final = metadata.get("user_api_key_hash")
-    _key_alias: Final = metadata.get("user_api_key_alias")
+    key_metadata: Final = _SPEND_LOGS_PRIVACY_METADATA_ADAPTER.validate_python(metadata) or _EMPTY_SPEND_METADATA
+    _trusted_hash: Final = key_metadata.get("user_api_key_hash")
+    _key_alias: Final = key_metadata.get("user_api_key_alias")
     _already_redacted: Final = (
         isinstance(_trusted_hash, str)
         and _is_non_secret_key_value(_trusted_hash, key_alias=_key_alias)
         and _trusted_hash == _raw_key
     )
-    clean_metadata["user_api_key"] = redact_logged_api_key(
-        _raw_key, already_redacted=_already_redacted, key_alias=_key_alias
+    alias: Final = dnl_spend_log_alias(key_metadata)
+    clean_metadata["user_api_key"] = (
+        alias
+        if alias is not None and _raw_key == alias
+        else redact_logged_api_key(_raw_key, already_redacted=_already_redacted, key_alias=_key_alias)
     )
     clean_metadata["applied_guardrails"] = applied_guardrails
     clean_metadata["batch_models"] = batch_models
@@ -383,10 +389,10 @@ def _get_spend_logs_metadata(  # pyright: ignore[reportUnusedFunction]  # shared
     clean_metadata["batch_failed_requests"] = batch_failed_requests
     clean_metadata["mcp_tool_call_metadata"] = mcp_tool_call_metadata
     clean_metadata["vector_store_request_metadata"] = _get_vector_store_request_for_spend_logs_payload(
-        vector_store_request_metadata, metadata=_SPEND_LOGS_PRIVACY_METADATA_ADAPTER.validate_python(metadata)
+        vector_store_request_metadata, metadata=key_metadata
     )
     clean_metadata["guardrail_information"] = _sanitize_guardrail_information_for_spend_logs(
-        guardrail_information, metadata=_SPEND_LOGS_PRIVACY_METADATA_ADAPTER.validate_python(metadata)
+        guardrail_information, metadata=key_metadata
     )
     clean_metadata["usage_object"] = usage_object
     clean_metadata["model_map_information"] = model_map_information

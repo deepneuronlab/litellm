@@ -261,6 +261,8 @@ pub(crate) struct RowAuthFacts {
     pub(crate) user_api_key_hash: Option<String>,
     /// `user_api_key_alias` of any type, as the redaction reads it.
     pub(crate) user_api_key_alias: Value,
+    /// Alias validated by the monolithic proxy from server-stamped authentication metadata.
+    pub(crate) dnl_validated_spend_alias: Option<String>,
     /// `str()` of `user_api_key_user_id`, `user_api_key_team_id` and `user_api_key_org_id` when
     /// truthy, else empty.
     pub(crate) user_id: String,
@@ -305,6 +307,7 @@ impl RowAuthFacts {
             user_api_key: get(metadata, "user_api_key").cloned(),
             user_api_key_hash: str_field("user_api_key_hash"),
             user_api_key_alias: field("user_api_key_alias").clone(),
+            dnl_validated_spend_alias: str_field("dnl_validated_spend_alias"),
             user_id: text_when_truthy(field("user_api_key_user_id")).unwrap_or_default(),
             team_id: text_when_truthy(field("user_api_key_team_id")).unwrap_or_default(),
             org_id: text_when_truthy(field("user_api_key_org_id")).unwrap_or_default(),

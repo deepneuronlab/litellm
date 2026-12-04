@@ -1837,6 +1837,9 @@ async def _proxy_lifespan(app: FastAPI, resources: AsyncExitStack) -> AsyncGener
                 await initialize_from_worker_config(decoded_worker_config)
 
     settings: Final = general_settings_view()
+    from litellm.proxy.auth.dnl_ingress import enforce_dnl_ingress
+
+    enforce_dnl_ingress(settings, app_state=app.state)
     enforce_fips_mode(settings)
     if configure_pool_budget_from_settings.get() and prisma_client is None:
         from litellm.proxy.db.rust_spend_log_writer import spend_log_writer_runs_in_rust
@@ -19947,7 +19950,8 @@ async def async_queue_request(
         _headers: Final = safe_get_request_headers(request).copy()
         _headers.pop("authorization", None)  # do not store the original `sk-..` api key in the db
         queued_metadata["headers"] = _headers
-        queued_metadata["user_api_key_alias"] = getattr(user_api_key_dict, "key_alias", None)
+        queued_metadata["user_api_key_alias"] = user_api_key_dict.dnl_logged_alias or user_api_key_dict.key_alias
+        queued_metadata["user_api_key_dnl_bypass"] = user_api_key_dict.dnl_logged_alias is not None
         queued_metadata["user_api_key_user_id"] = user_api_key_dict.user_id
         queued_metadata["user_api_key_team_id"] = getattr(user_api_key_dict, "team_id", None)
         queued_metadata["user_api_key_object_permission_id"] = getattr(user_api_key_dict, "object_permission_id", None)
@@ -23232,6 +23236,7 @@ app.include_router(tracing_endpoints.router)
 app.include_router(image_router)
 app.include_router(fine_tuning_router)
 app.include_router(credential_router)
+reserve_lazy_slot(app, "decisions")
 app.include_router(openai_passthrough_router)
 app.include_router(batches_router)
 app.include_router(openai_files_router)

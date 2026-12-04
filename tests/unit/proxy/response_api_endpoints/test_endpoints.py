@@ -51,6 +51,7 @@ from tests._support.clock_loops import AutojumpClockLoop
         ("/v1/responses", "server_error"),
         ("/v1/responses", "response_failed"),
         ("/v1/responses", "cyber_policy"),
+        ("/openai/responses", "rate_limit"),
         ("/cursor/chat/completions", "server_error"),
         ("/v1/chat/completions", "server_error"),
     ],
@@ -118,7 +119,8 @@ async def test_streaming_upstream_errors_keep_the_client_protocol(
         "choices": [{"index": 0, "delta": {"content": "partial"}, "finish_reason": None}],
     }
     is_chat: Final = path == "/v1/chat/completions"
-    partial: Final = path != "/v1/responses" or error_kind in ("numeric_rate_limit", "response_failed", "cyber_policy")
+    is_responses: Final = path.endswith("/responses")
+    partial: Final = not is_responses or error_kind in ("numeric_rate_limit", "response_failed", "cyber_policy")
     response_events: Final = (created, tool_added, tool_delta, failed) if partial else (failed,)
     upstream_events: Final = (chat, {"error": error}) if is_chat else response_events
     wire: Final = "".join("data: " + json.dumps(event) + "\n\n" for event in upstream_events)
@@ -157,7 +159,7 @@ async def test_streaming_upstream_errors_keep_the_client_protocol(
 
     assert result.status_code == 200, result.text
     assert message in result.text
-    if path == "/v1/responses":
+    if is_responses:
         assert all("data: [DONE]" not in frame for frame in frames), result.text
         assert frames[-1].startswith("event: response.failed\n"), result.text
         assert [frame.splitlines()[0] for frame in frames] == [f"event: {event['type']}" for event in events]

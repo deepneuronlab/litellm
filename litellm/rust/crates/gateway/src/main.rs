@@ -99,6 +99,7 @@ async fn standalone(
     key_length: &KeyLength,
 ) -> Result<(), Box<dyn Error>> {
     let config = litellm_gateway::load_config(settings.litellm_config).await?;
+    enforce_dnl_ingress(&config)?;
     let state = AppState::build(&config, environment).await?;
     scrub_at_the_configs_key_length(key_length, &*state.environment);
     let admit = Arc::new(Admit::new(&config, environment, &state));
@@ -112,6 +113,20 @@ async fn standalone(
         .await;
     state.close().await;
     Ok(served?)
+}
+
+fn enforce_dnl_ingress(config: &Config) -> std::io::Result<()> {
+    if config
+        .general_settings
+        .additional_fields
+        .keys()
+        .any(|key| key.starts_with("dnl_"))
+    {
+        return Err(std::io::Error::other(
+            "DNL general_settings require the monolithic FastAPI proxy without Rust-first ingress",
+        ));
+    }
+    Ok(())
 }
 
 /// `native` with nothing behind it. `admit` sees every request first, as it does in front of
@@ -229,6 +244,9 @@ async fn in_front_of_python(
 ) -> Result<(), Box<dyn Error>> {
     let stdin_closed = litellm_gateway_forward::input_closed(std::io::stdin());
     let loaded = pythons_config(forward.config.as_deref()).await;
+    if let Some(config) = &loaded {
+        enforce_dnl_ingress(config)?;
+    }
     let (config, state, admit) = native_state(loaded, environment).await?;
     scrub_at_the_configs_key_length(key_length, &*state.environment);
     let ran = litellm_gateway_forward::run(
@@ -328,6 +346,21 @@ mod tests {
         let mut file = tempfile::Builder::new().suffix(".yaml").tempfile().unwrap();
         file.write_all(contents.as_bytes()).unwrap();
         file
+    }
+
+    #[rstest]
+    #[case("dnl_unauthenticated_llm_routes: true")]
+    #[case("dnl_logged_key_alias_pattern: 'test-.*'")]
+    #[tokio::test]
+    async fn native_ingress_rejects_dnl_settings(#[case] setting: &str) {
+        let file = yaml(&format!("general_settings:\n  {setting}\n"));
+        let config = litellm_gateway::load_config(file.path()).await.unwrap();
+        assert!(
+            enforce_dnl_ingress(&config)
+                .unwrap_err()
+                .to_string()
+                .contains("monolithic FastAPI proxy")
+        );
     }
 
     #[rstest]
