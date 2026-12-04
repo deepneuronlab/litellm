@@ -1,0 +1,185 @@
+name: DNL image
+
+on:
+  pull_request:
+    branches: [main, dnl/v1.112.0-pinned-base, dnl/main-v1.112.0]
+  push:
+    tags: [v1.112.0-dnl.1]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: dnl-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/deepneuronlab/litellm
+  RELEASE_TAG: v1.112.0-dnl.1
+  LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+
+jobs:
+  dnl-tests:
+    if: github.repository == 'deepneuronlab/litellm'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      MATURIN_PEP517_ARGS: --profile=ci
+      SQLX_OFFLINE: 'true'
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.11.7'
+      - name: Install test dependencies
+        run: uv sync --frozen --group ci --group proxy-dev --extra google --extra proxy --extra semantic-router
+      - uses: ./.github/actions/cache-prisma-binaries
+      - name: Generate the Prisma client
+        run: uv run --no-sync prisma generate --schema litellm/schema.prisma
+      - name: Run DNL and upstream regressions
+        run: |
+          uv run --no-sync pytest -q \
+            tests/unit/llms/azure/test_azure.py \
+            tests/unit/llms/azure/chat/test_azure_gpt_reasoning_transformation.py \
+            tests/unit/llms/azure/decisions/test_transformation.py \
+            tests/unit/llms/azure/response/test_azure_transformation.py \
+            tests/unit/proxy/auth/test_user_api_key_auth.py \
+            tests/unit/proxy/decisions_endpoints/test_endpoints.py \
+            tests/unit/proxy/response_api_endpoints/test_endpoints.py \
+            tests/unit/proxy/spend_tracking/test_spend_tracking_utils.py \
+            tests/unit/test_router/test_router.py \
+            -k 'azure_embedding_records or azure_decisions or reasoning_effort_none or sends_the_bare_deployment_name or dnl_data_plane_auth or openai_format_decisions_translate or streaming_upstream_errors_keep_the_client_protocol or dnl_spend_logs or aembedding_accepts_a_batch or aembedding_rejects_a_batch or aembedding_skips_the_context_window or embedding_rejects_a_batch' \
+            -n 2 --dist loadfile
+      - name: Test Rust router metadata and ingress guard
+        working-directory: litellm/rust
+        run: |
+          cargo test --locked -p litellm-router-core --lib model_info::tests
+          cargo test --locked -p litellm-gateway --bin litellm-gateway native_ingress_rejects_dnl_settings
+
+  dnl-image:
+    if: github.repository == 'deepneuronlab/litellm'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    outputs:
+      image-id: ${{ steps.build.outputs.image-id }}
+      revision: ${{ steps.build.outputs.revision }}
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Build the Linux AMD64 image
+        id: build
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          docker buildx build --platform linux/amd64 --load \
+            --file litellm/deploy/docker/Dockerfile \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${revision}" \
+            --label "org.opencontainers.image.version=${RELEASE_TAG}" \
+            --tag "${IMAGE}:${RELEASE_TAG}" .
+          image_id=$(docker image inspect --format '{{.Id}}' "${IMAGE}:${RELEASE_TAG}")
+          echo "image-id=${image_id}" >> "$GITHUB_OUTPUT"
+          echo "revision=${revision}" >> "$GITHUB_OUTPUT"
+      - name: Verify the packaged proxy
+        run: |
+          set -euo pipefail
+          LITELLM_MASTER_KEY="sk-$(openssl rand -hex 32)"
+          export LITELLM_MASTER_KEY
+          container=$(docker run --detach --pull never --network none \
+            -e LITELLM_MASTER_KEY -e LITELLM_LOCAL_MODEL_COST_MAP \
+            "${IMAGE}:${RELEASE_TAG}" --port 4000)
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          docker exec -i "$container" python - <<'PY'
+          import time
+          from urllib.request import urlopen
+
+          for _ in range(90):
+              try:
+                  with urlopen('http://127.0.0.1:4000/health/readiness', timeout=2) as ready:
+                      assert ready.status == 200
+                  with urlopen('http://127.0.0.1:4000/health/liveliness', timeout=2) as live:
+                      assert live.status == 200
+                  break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise SystemExit('Proxy readiness and liveness did not pass')
+          PY
+      - name: Save the tested release image
+        if: github.event_name == 'push' && github.ref == 'refs/tags/v1.112.0-dnl.1'
+        run: docker image save "${IMAGE}:${RELEASE_TAG}" | gzip -1 > "$RUNNER_TEMP/dnl-image.tar.gz"
+      - uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
+        if: github.event_name == 'push' && github.ref == 'refs/tags/v1.112.0-dnl.1'
+        with:
+          name: dnl-image
+          path: ${{ runner.temp }}/dnl-image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  dnl-publish:
+    if: github.repository == 'deepneuronlab/litellm' && github.event_name == 'push' && github.ref == 'refs/tags/v1.112.0-dnl.1'
+    needs: [dnl-tests, dnl-image]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dnl-image
+          path: ${{ runner.temp }}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the tested image to GHCR
+        id: push
+        env:
+          TESTED_IMAGE_ID: ${{ needs.dnl-image.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          ref="${IMAGE}:${RELEASE_TAG}"
+          if result=$(docker manifest inspect "$ref" 2>&1); then
+            echo "Release image already exists: $ref" >&2
+            exit 1
+          elif ! grep -Eq '^no such manifest:|manifest unknown' <<< "$result"; then
+            echo "$result" >&2
+            exit 1
+          fi
+          docker image load --input "$RUNNER_TEMP/dnl-image.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' "$ref")" = "$TESTED_IMAGE_ID"
+          docker push "$ref"
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Publish GitHub release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          REVISION: ${{ needs.dnl-image.outputs.revision }}
+        run: |
+          set -euo pipefail
+          printf "Image: \`%s:%s@%s\`\n\nCommit: \`%s\`\n\n[Workflow run](%s/%s/actions/runs/%s)\n" \
+            "$IMAGE" "$RELEASE_TAG" "$DIGEST" "$REVISION" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" \
+            | gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --notes-file -
