@@ -6644,6 +6644,34 @@ def test_mixed_embedding_group_checks_each_deployment_against_its_own_reading() 
     assert [deployment["litellm_params"]["model"] for deployment in kept] == ["text-embedding-3-large"]
 
 
+def test_mixed_embedding_group_keeps_openai_limit_when_gemini_count_fails() -> None:
+    router: Final = Router(
+        model_list=[
+            {
+                "model_name": "embedding-precheck",
+                "litellm_params": {"model": "text-embedding-3-large", "api_key": "test-key"},
+                "model_info": {"max_input_tokens": 3},
+            },
+            {
+                "model_name": "embedding-precheck",
+                "litellm_params": {"model": "gemini/gemini-embedding-001", "api_key": "test-key"},
+                "model_info": {"max_input_tokens": 100},
+            },
+        ],
+        enable_pre_call_checks=True,
+        num_retries=0,
+    )
+    data_uri: Final = "data:text/plain;base64," + base64.b64encode(b"hello world " * 20).decode()
+    assert litellm.token_counter(text=data_uri) > 3
+    kept: Final = router._pre_call_checks(
+        model="embedding-precheck",
+        healthy_deployments=router.model_list,
+        input=data_uri,
+        request_kwargs={"_litellm_is_embedding": _EMBEDDING_REQUEST},
+    )
+    assert [deployment["litellm_params"]["model"] for deployment in kept] == ["gemini/gemini-embedding-001"]
+
+
 def test_client_supplied_embedding_marker_keeps_responses_accounting() -> None:
     router: Final = _embedding_context_router()
     request_kwargs: Final = {"_litellm_is_embedding": True, "instructions": "be terse " * 20}

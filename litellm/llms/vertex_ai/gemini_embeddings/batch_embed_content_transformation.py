@@ -339,7 +339,6 @@ def embedding_source_kind(source: str) -> Literal["text", "inline", "remote"]:
 
 
 def inline_embedding_media_type(data_url: str, mime_type_override: str | None) -> str:
-    """The media type Gemini receives for an inline data: source; raises ValueError for an unsupported type."""
     return _parse_data_url(data_url, mime_type_override)[0]
 
 

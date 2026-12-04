@@ -12976,7 +12976,26 @@ class Router:
             for deployment in healthy_deployments
             if self._deployment_max_input_tokens(model, deployment) is not None
         )
-        return MappingProxyType({layout: count_embedding_input_tokens(input, layout) for layout in layouts})
+        return MappingProxyType(
+            dict(
+                counted
+                for layout in layouts
+                if (counted := self._count_embedding_tokens_for_layout(input, layout)) is not None
+            )
+        )
+
+    def _count_embedding_tokens_for_layout(
+        self, embedding_input: str | Sequence[object], layout: EmbeddingTokenLayout
+    ) -> tuple[EmbeddingTokenLayout, int] | None:
+        try:
+            return layout, count_embedding_input_tokens(embedding_input, layout)
+        except Exception as error:
+            verbose_router_logger.error(
+                "litellm.router.py::_count_embedding_pre_call_check_tokens: failed for layout %s (%s)",
+                layout,
+                type(error).__name__,
+            )
+            return None
 
     def _pre_call_check_token_count(
         self,
