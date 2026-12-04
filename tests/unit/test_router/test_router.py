@@ -6508,13 +6508,16 @@ def _embedding_context_router(
 
 
 def _embedding_precheck_count(router: Router, embedding_input: str | Sequence[object]) -> int:
-    return router._pre_call_check_token_count(
+    counts: Final = router._pre_call_check_token_count(
         model="embedding-precheck",
         healthy_deployments=router.model_list,
         messages=None,
         input=embedding_input,
         request_kwargs={"_litellm_is_embedding": _EMBEDDING_REQUEST},
     )
+    assert not isinstance(counts, int)
+    (count,) = counts.values()
+    return count
 
 
 @pytest.mark.parametrize(
@@ -6595,6 +6598,7 @@ async def test_async_embedding_rejects_an_item_over_its_context_limit(
         pytest.param("vertex_ai/text-embedding-005", "openai", id="vertex-text"),
         pytest.param("bedrock/amazon.titan-embed-image-v1", "titan_image", id="bedrock"),
         pytest.param("bedrock/amazon.titan-embed-text-v2:0", "openai", id="bedrock-text"),
+        pytest.param("bedrock/amazon.nova-2-multimodal-embeddings-v1:0", "nova", id="bedrock-nova"),
         pytest.param("voyage/voyage-multimodal-3", "voyage_multimodal", id="voyage-multimodal"),
         pytest.param("voyage/voyage-3", "openai", id="voyage-text"),
     ],
@@ -6612,7 +6616,7 @@ def test_vertex_embedding_uses_embed_content_only_for_flagged_models() -> None:
     assert _vertex_embedding_uses_embed_content("not-a-mapped-model") is False
 
 
-def test_mixed_embedding_group_is_checked_against_its_largest_reading() -> None:
+def test_mixed_embedding_group_checks_each_deployment_against_its_own_reading() -> None:
     router: Final = Router(
         model_list=[
             {
@@ -6626,9 +6630,18 @@ def test_mixed_embedding_group_is_checked_against_its_largest_reading() -> None:
         num_retries=0,
     )
     parts: Final = ["hello world", "hello world"]
-    assert router._count_embedding_pre_call_check_tokens("embedding-precheck", router.model_list, parts) == sum(
-        litellm.token_counter(text=part) for part in parts
+    one_part: Final = litellm.token_counter(text="hello world")
+    assert router._count_embedding_pre_call_check_tokens("embedding-precheck", router.model_list, parts) == {
+        "openai": one_part,
+        "gemini_embed_content": 2 * one_part,
+    }
+    kept: Final = router._pre_call_checks(
+        model="embedding-precheck",
+        healthy_deployments=router.model_list,
+        input=parts,
+        request_kwargs={"_litellm_is_embedding": _EMBEDDING_REQUEST},
     )
+    assert [deployment["litellm_params"]["model"] for deployment in kept] == ["text-embedding-3-large"]
 
 
 def test_client_supplied_embedding_marker_keeps_responses_accounting() -> None:
@@ -6658,7 +6671,14 @@ def test_vertex_multimodal_pairs_text_with_the_following_image() -> None:
     assert _embedding_precheck_count(router, ["hello world", image, "hello"]) == paired
 
 
-@pytest.mark.parametrize("deployment_model", ["vertex_ai/multimodalembedding@001", "bedrock/amazon.titan-embed-image-v1"])
+@pytest.mark.parametrize(
+    "deployment_model",
+    [
+        "vertex_ai/multimodalembedding@001",
+        "bedrock/amazon.titan-embed-image-v1",
+        "bedrock/amazon.nova-2-multimodal-embeddings-v1:0",
+    ],
+)
 def test_image_embedding_providers_count_a_data_image_string_as_an_image(deployment_model: str) -> None:
     image: Final = "data:image/png;base64," + base64.b64encode(bytes(range(256)) * 8).decode()
     router: Final = _embedding_context_router(deployment_model=deployment_model, max_input_tokens=100)

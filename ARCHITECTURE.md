@@ -135,8 +135,9 @@ input is read the way each limited deployment's provider reads it: Gemini treats
 `data:` strings as images, Vertex AI
 `multimodalembedding` pairs a text item with the media item after it, a Vertex AI `embedContent` model
 turns a flat list into one embedding whose parts share the window, and Voyage
-multimodal items are `{"content": [...]}` envelopes. A model group whose deployments
-read the input differently is checked against the largest reading. Media with no
+multimodal items are `{"content": [...]}` envelopes. Bedrock Nova reads
+`data:` images as images. In a model group whose deployments read the input
+differently, each deployment is checked against its own reading. Media with no
 local size (remote `gs://`/`files/` references, audio and video) is unknown, not
 measured: it adds nothing, so the count is a lower bound. Measured parts that alone
 exceed the window are still rejected; the provider enforces the rest. Images

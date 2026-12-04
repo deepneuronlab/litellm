@@ -555,6 +555,10 @@ def _configured_model_info(deployment: Mapping[str, object]) -> Mapping[str, obj
 _EMBEDDING_REQUEST: Final = object()  # not JSON-serializable, so a client field cannot forge it
 
 
+PreCallTokenCount: TypeAlias = int | Mapping[EmbeddingTokenLayout, int]
+"""One count for chat and Responses input; one count per provider reading for embeddings."""
+
+
 def _vertex_embedding_uses_embed_content(model: str) -> bool:
     try:
         return litellm.get_model_info(model=model, custom_llm_provider="vertex_ai").get("uses_embed_content") is True
@@ -12942,7 +12946,9 @@ class Router:
             case LlmProviders.GEMINI.value:
                 return "media_strings"
             case LlmProviders.BEDROCK.value:
-                return "titan_image" if provider_model == "amazon.titan-embed-image-v1" else "openai"
+                if provider_model == "amazon.titan-embed-image-v1":
+                    return "titan_image"
+                return "nova" if "nova" in provider_model.lower() else "openai"
             case LlmProviders.VERTEX_AI.value:
                 from litellm.llms.vertex_ai.multimodal_embeddings.embedding_handler import (
                     SUPPORTED_MULTIMODAL_EMBEDDING_MODELS,
@@ -12963,17 +12969,14 @@ class Router:
 
     def _count_embedding_pre_call_check_tokens(
         self, model: str, healthy_deployments: Sequence[Mapping[str, object]], input: str | Sequence[object]
-    ) -> int:
-        """Tokens one embedding holds, read as each context-limited deployment's provider reads the input.
-
-        A model group whose deployments read the input differently is checked against the largest reading.
-        """
+    ) -> Mapping[EmbeddingTokenLayout, int]:
+        """Each context-limited deployment is checked against its own provider's reading of the input."""
         layouts: Final[frozenset[EmbeddingTokenLayout]] = frozenset(
             self._embedding_token_layout(deployment)
             for deployment in healthy_deployments
             if self._deployment_max_input_tokens(model, deployment) is not None
         )
-        return max((count_embedding_input_tokens(input, layout) for layout in layouts), default=0)
+        return MappingProxyType({layout: count_embedding_input_tokens(input, layout) for layout in layouts})
 
     def _pre_call_check_token_count(
         self,
@@ -12982,7 +12985,7 @@ class Router:
         messages: Sequence[Mapping[str, object]] | None,
         input: str | Sequence[object] | None,
         request_kwargs: Mapping[str, object] | None,
-    ) -> int:
+    ) -> PreCallTokenCount:
         if (
             input is not None
             and request_kwargs is not None
@@ -12998,7 +13001,7 @@ class Router:
         messages: Sequence[Mapping[str, str]] | None,
         input: str | Sequence[object] | None,
         request_kwargs: Mapping[str, object] | None,
-    ) -> int | None:
+    ) -> PreCallTokenCount | None:
         """Count input tokens off the event loop, so a multi-MB prompt cannot stall the proxy.
 
         Returns None when no deployment limits its context window, and when counting fails. The
@@ -13030,7 +13033,7 @@ class Router:
         messages: list[dict[str, str]] | None = None,
         input: str | list | None = None,
         request_kwargs: dict | None = None,
-        input_token_count: int | None = None,
+        input_token_count: PreCallTokenCount | None = None,
         skip_inline_token_count: bool = False,
     ):
         """
@@ -13055,7 +13058,7 @@ class Router:
         # at most once; for model groups with no context-window limit it is skipped.
         # Async callers pass the count in, already computed off the event loop, and set
         # skip_inline_token_count so a failed off-loop count is not retried back on the loop.
-        input_tokens: int | None = input_token_count
+        input_tokens: PreCallTokenCount | None = input_token_count
 
         _context_window_error = False
         _potential_error_str = ""
@@ -13106,11 +13109,17 @@ class Router:
                                 e,
                             )
                             return _returned_deployments
-                    if input_tokens > max_input_tokens:
+                    typed_deployment = cast(Mapping[str, object], deployment)  # cast-ok: router deployments are dicts
+                    deployment_tokens = (
+                        input_tokens
+                        if isinstance(input_tokens, int)
+                        else input_tokens.get(self._embedding_token_layout(typed_deployment), 0)
+                    )
+                    if deployment_tokens > max_input_tokens:
                         invalid_model_indices.add(idx)
                         _context_window_error = True
                         _potential_error_str += (
-                            f"Model={_deployment_model}, Max Input Tokens={max_input_tokens}, Got={input_tokens}"
+                            f"Model={_deployment_model}, Max Input Tokens={max_input_tokens}, Got={deployment_tokens}"
                         )
                         continue
             except Exception as e:
