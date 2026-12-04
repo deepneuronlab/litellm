@@ -1838,13 +1838,8 @@ async def _proxy_lifespan(app: FastAPI, resources: AsyncExitStack) -> AsyncGener
 
     settings: Final = general_settings_view()
     from litellm.proxy.auth.dnl_ingress import enforce_dnl_ingress
-    from litellm.proxy.rust_forward.mode import Mode, rust_forward_mode
 
-    non_monolithic: Final = (
-        getattr(app.state, "dnl_non_monolithic", False) or rust_forward_mode(os.environ) is not Mode.DISABLED
-    )
-    enforce_dnl_ingress(settings, non_monolithic=non_monolithic)
-    app.state.dnl_non_monolithic = non_monolithic
+    enforce_dnl_ingress(settings, app_state=app.state)
     enforce_fips_mode(settings)
     if configure_pool_budget_from_settings.get() and prisma_client is None:
         from litellm.proxy.db.rust_spend_log_writer import spend_log_writer_runs_in_rust

@@ -139,6 +139,7 @@ from litellm.proxy.auth.customer_hierarchy_auth import (
 )
 from litellm.proxy.auth.customer_provisioning import registration_refusal, resolve_registered_customer
 from litellm.proxy.auth.dnl_data_plane import dnl_data_plane_is_open, dnl_service_alias
+from litellm.proxy.auth.dnl_ingress import dnl_ingress_is_restricted
 from litellm.proxy.auth.host import identity as auth_identity
 from litellm.proxy.auth.impersonation import (
     IMPERSONATE_USER_HEADER,
@@ -2111,7 +2112,7 @@ async def user_api_key_auth_builder(
             api_key = custom  # rebind-ok: custom auth handed back the key to authenticate with
         app_state: Final = getattr(request.scope.get("app"), "state", None)
         dnl_settings: Final = general_settings_view()
-        if not getattr(app_state, "dnl_non_monolithic", False) and dnl_data_plane_is_open(
+        if not dnl_ingress_is_restricted(app_state) and dnl_data_plane_is_open(
             route, dnl_settings, custom_auth=handed_key or user_custom_auth is not None
         ):
             return UserAPIKeyAuth(

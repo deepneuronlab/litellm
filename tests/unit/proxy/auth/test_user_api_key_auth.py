@@ -52,6 +52,9 @@ from litellm.proxy.auth.user_api_key_auth import (
 )
 from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
 from litellm.proxy.proxy_server import hash_token
+from litellm.proxy.rust_forward.mode import Mode, Supervised
+from litellm.proxy.rust_forward.peer import wrap
+from litellm.proxy.server_listener import InheritedFd
 from litellm.redis.stores.auth_cache import AuthObject
 from litellm.types.proxy.auth.customer_hierarchy import (
     CustomerHierarchyAuth,
@@ -71,7 +74,7 @@ def rust_auth_stores(monkeypatch: pytest.MonkeyPatch) -> RustAuthStores:
 
 
 @pytest.mark.parametrize(
-    ("route", "settings", "non_monolithic", "expected_status"),
+    ("route", "settings", "supervised", "expected_status"),
     (
         ("/v1/chat/completions", {"dnl_unauthenticated_llm_routes": True}, False, 200),
         ("/v1/chat/completions", {"dnl_unauthenticated_llm_routes": False}, False, 401),
@@ -85,21 +88,21 @@ async def test_dnl_data_plane_auth_keeps_other_routes_and_auth_modes_protected(
     monkeypatch: pytest.MonkeyPatch,
     route: str,
     settings: Mapping[str, object],
-    non_monolithic: bool,
+    supervised: bool,
     expected_status: int,
 ) -> None:
     server: Final = litellm.proxy.proxy_server
     monkeypatch.setattr(server, "master_key", MASTER_KEY)
     monkeypatch.setattr(server, "general_settings", settings)
     app: Final = FastAPI()
-    app.state.dnl_non_monolithic = non_monolithic
     app.add_exception_handler(ProxyException, server.openai_exception_handler)
 
     @app.post(route, dependencies=[Depends(user_api_key_auth)])
     async def endpoint() -> dict[str, str]:
         return {"result": "admitted"}
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://proxy.test") as client:
+    mode: Final = Supervised(InheritedFd(17), "127.0.0.1") if supervised else Mode.DISABLED
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrap(app, mode)), base_url="http://proxy.test") as client:
         response: Final = await client.post(route, json={"model": "fixture-model"})
 
     assert response.status_code == expected_status, response.text

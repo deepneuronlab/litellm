@@ -7,10 +7,12 @@ from typing import (
 
 from typing_extensions import assert_never
 
+from litellm.proxy.auth.dnl_ingress import restrict_dnl_ingress
 from litellm.proxy.rust_forward.mode import RUST_HOP, Mode, RustForwardMode, Supervised
 
 if TYPE_CHECKING:
     import starlette.types
+    from starlette.applications import Starlette
     from uvicorn._types import ASGI3Application, ASGIReceiveCallable, ASGISendCallable, Scope, WWWScope
 
 PEER_HEADER: Final = b"x-litellm-rust-peer"
@@ -58,10 +60,11 @@ class RustPeerMiddleware:
         await self.app(scope, receive, send)
 
 
-def wrap(app: "starlette.types.ASGIApp", mode: RustForwardMode) -> ASGIApp:
+def wrap(app: "Starlette", mode: RustForwardMode) -> ASGIApp:
     converted: Final = served(app)
     match mode:
         case Supervised():
+            restrict_dnl_ingress(app)
             return RustPeerMiddleware(converted, mode)
         case Mode.DISABLED | Mode.SUPERVISOR:
             return converted

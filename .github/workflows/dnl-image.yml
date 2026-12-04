@@ -54,11 +54,12 @@ jobs:
             tests/unit/llms/azure/decisions/test_transformation.py \
             tests/unit/llms/azure/response/test_azure_transformation.py \
             tests/unit/proxy/auth/test_user_api_key_auth.py \
+            tests/unit/proxy/rust_forward/test_peer.py \
             tests/unit/proxy/decisions_endpoints/test_endpoints.py \
             tests/unit/proxy/response_api_endpoints/test_endpoints.py \
             tests/unit/proxy/spend_tracking/test_spend_tracking_utils.py \
             tests/unit/test_router/test_router.py \
-            -k 'azure_embedding_records or azure_decisions or reasoning_effort_none or sends_the_bare_deployment_name or dnl_data_plane_auth or openai_format_decisions_translate or streaming_upstream_errors_keep_the_client_protocol or dnl_spend_logs or aembedding_accepts_a_batch or aembedding_rejects_a_batch or aembedding_skips_the_context_window or embedding_rejects_a_batch' \
+            -k 'azure_embedding_records or azure_decisions or reasoning_effort_none or sends_the_bare_deployment_name or dnl_data_plane_auth or supervised_proxy_rejects_dnl_settings or openai_format_decisions_translate or streaming_upstream_errors_keep_the_client_protocol or dnl_spend_logs or aembedding_accepts_a_batch or aembedding_rejects_a_batch or aembedding_skips_the_context_window or embedding_rejects_a_batch' \
             -n 2 --dist loadfile
       - name: Test Rust router metadata and ingress guard
         working-directory: litellm/rust

@@ -4,8 +4,10 @@ from typing import TYPE_CHECKING, Final
 
 import httpx
 import pytest
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from starlette.datastructures import State
 from uvicorn.importer import import_from_string
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
@@ -19,11 +21,13 @@ if TYPE_CHECKING:
         Scope,
     )
 
+from litellm.proxy import proxy_server
 from litellm.proxy.proxy_server import app as proxy_app
-from litellm.proxy.rust_forward.mode import SUPERVISED_ENV, Supervised, supervised_environment
-from litellm.proxy.rust_forward.peer import RustPeerMiddleware
+from litellm.proxy.rust_forward.mode import SUPERVISED_ENV, SWITCH_ENV, Supervised, supervised_environment
+from litellm.proxy.rust_forward.peer import RustPeerMiddleware, wrap
 from litellm.proxy.rust_forward.server import NO_TRUSTED_PROXIES
 from litellm.proxy.server_listener import InheritedFd
+from tests._master_key import MASTER_KEY
 
 Headers = tuple[tuple[bytes, bytes], ...]
 
@@ -119,6 +123,7 @@ async def test_every_entry_point_hands_routes_the_peer_rust_saw(
 ) -> None:
     monkeypatch.setenv(SUPERVISED_ENV, supervised_environment(Supervised(InheritedFd(17), "127.0.0.1"))[SUPERVISED_ENV])
     monkeypatch.setattr(proxy_app.router, "lifespan_context", proxy_app.router.lifespan_context)
+    monkeypatch.setattr(proxy_app, "state", State())
     monkeypatch.setattr(
         proxy_app.router, "routes", [APIRoute("/__rust_forward_peer_probe", _peer_probe), *proxy_app.router.routes]
     )
@@ -133,3 +138,27 @@ async def test_every_entry_point_hands_routes_the_peer_rust_saw(
         )
     assert response.status_code == 200, response.text
     assert response.json() == {"client": ["203.0.113.7", 51234], "peer": None}
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    (("dnl_unauthenticated_llm_routes", True), ("dnl_logged_key_alias_pattern", "test-.*")),
+)
+def test_supervised_proxy_rejects_dnl_settings_before_serving(
+    setting: str, value: str | bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in (SUPERVISED_ENV, SWITCH_ENV, "WORKER_CONFIG", "CONFIG_FILE_PATH", "LITELLM_WORKER_STARTUP_HOOKS"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LITELLM_MASTER_KEY", MASTER_KEY)
+    monkeypatch.setattr(proxy_server, "general_settings", {setting: value})
+    monkeypatch.setattr(proxy_server, "prisma_client", None)
+    monkeypatch.setattr(proxy_server, "premium_user", True)
+    monkeypatch.setattr(proxy_server, "master_key", None)
+    app: Final = FastAPI(lifespan=proxy_server.proxy_startup_event)
+    served: Final = wrap(app, Supervised(InheritedFd(17), NO_TRUSTED_PROXIES))
+
+    with (
+        pytest.raises(ValueError, match="DNL general_settings require the monolithic FastAPI proxy"),
+        TestClient(served),
+    ):
+        pytest.fail("The supervised worker accepted an unsupported DNL configuration")
