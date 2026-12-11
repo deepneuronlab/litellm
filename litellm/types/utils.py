@@ -900,6 +900,8 @@ API_ROUTE_TO_CALL_TYPES: Final[Mapping[str, Sequence[CallTypes]]] = {
     "/v1/search": [CallTypes.asearch, CallTypes.search],
     "/decisions": [CallTypes.adecisions, CallTypes.decisions],
     "/v1/decisions": [CallTypes.adecisions, CallTypes.decisions],
+    "/openai/v1/decisions": [CallTypes.adecisions, CallTypes.decisions],
+    "/openai/decisions": [CallTypes.adecisions, CallTypes.decisions],
     "/systemone": [CallTypes.asystemone, CallTypes.systemone],
     "/v1/systemone": [CallTypes.asystemone, CallTypes.systemone],
     "/extraction": [CallTypes.aextraction, CallTypes.extraction],
@@ -1152,12 +1154,15 @@ API_ROUTE_TO_CALL_TYPES: Final[Mapping[str, Sequence[CallTypes]]] = {
     "/responses": (CallTypes.aresponses, CallTypes.responses),
     "/v1/responses": (CallTypes.aresponses, CallTypes.responses),
     "/openai/v1/responses": (CallTypes.aresponses, CallTypes.responses),
+    "/openai/responses": (CallTypes.aresponses, CallTypes.responses),
     "/responses/{response_id}": (CallTypes.aresponses, CallTypes.responses),
     "/v1/responses/{response_id}": (CallTypes.aresponses, CallTypes.responses),
     "/openai/v1/responses/{response_id}": (CallTypes.aresponses, CallTypes.responses),
+    "/openai/responses/{response_id}": (CallTypes.aresponses, CallTypes.responses),
     "/responses/{response_id}/input_items": (CallTypes.alist_input_items,),
     "/v1/responses/{response_id}/input_items": (CallTypes.alist_input_items,),
     "/openai/v1/responses/{response_id}/input_items": (CallTypes.alist_input_items,),
+    "/openai/responses/{response_id}/input_items": (CallTypes.alist_input_items,),
     # Realtime API
     "/realtime": (CallTypes.arealtime,),
     "/v1/realtime": (CallTypes.arealtime,),
@@ -3206,6 +3211,7 @@ class StandardLoggingUserAPIKeyMetadata(TypedDict):
     user_api_key_app_alias: ReadOnly[NotRequired[str | None]]
     user_api_key_hash: str | None  # hash of the litellm virtual key used
     user_api_key_alias: str | None
+    user_api_key_dnl_bypass: ReadOnly[NotRequired[bool]]
     user_api_key_spend: float | None
     user_api_key_max_budget: float | None
     user_api_key_budget_reset_at: str | None

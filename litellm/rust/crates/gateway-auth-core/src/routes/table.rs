@@ -55,6 +55,9 @@ pub(crate) const MANAGED_MODEL_OPERATIONS: &[&str] = &[
 ];
 pub(crate) const MANAGED_MODEL_EXTRA_ROUTES: &[&str] = &[
     "/openai/v1/responses",
+    "/openai/responses",
+    "/openai/v1/decisions",
+    "/openai/decisions",
     "/v2/rerank",
     "/claude_code_gateway/v1/messages",
     "/claude_code_gateway/v1/messages/count_tokens",

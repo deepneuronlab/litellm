@@ -134,6 +134,10 @@ fn redact_logged_api_key(value: &Value, already_redacted: bool, key_alias: &Valu
     Value::Str(hash_token(stripped))
 }
 
+fn dnl_alias_matches(auth: &RowAuthFacts, value: &Value) -> bool {
+    matches!((&auth.dnl_validated_spend_alias, value), (Some(alias), Value::Str(key)) if key == alias)
+}
+
 fn key_already_redacted(auth: &RowAuthFacts, api_key: &Value) -> bool {
     match &auth.user_api_key_hash {
         Some(hash) => {
@@ -350,19 +354,27 @@ pub(crate) fn build(
     let auth = &input.auth;
     let api_key_value = auth.user_api_key.clone().unwrap_or_else(|| text(""));
     let already_redacted = key_already_redacted(auth, &api_key_value);
-    let mut api_key =
-        redact_logged_api_key(&api_key_value, already_redacted, &auth.user_api_key_alias);
+    let mut api_key = if dnl_alias_matches(auth, &api_key_value) {
+        api_key_value
+    } else {
+        redact_logged_api_key(&api_key_value, already_redacted, &auth.user_api_key_alias)
+    };
     if matches!(api_key, Value::None) {
         api_key = text("");
     }
     let mut end_user_id = stamps::end_user_id(input, config.disable_end_user_cost_tracking);
     if payload.is_some() {
         if !truthy(&api_key) {
-            let from_payload = redact_logged_api_key(
-                attribution.metadata("user_api_key_hash"),
-                true,
-                attribution.metadata("user_api_key_alias"),
-            );
+            let payload_key = attribution.metadata("user_api_key_hash");
+            let from_payload = if dnl_alias_matches(auth, payload_key) {
+                payload_key.clone()
+            } else {
+                redact_logged_api_key(
+                    payload_key,
+                    true,
+                    attribution.metadata("user_api_key_alias"),
+                )
+            };
             api_key = if truthy(&from_payload) {
                 from_payload
             } else {
@@ -537,11 +549,15 @@ pub(crate) fn build(
     let clean_key_redacted = key_already_redacted(auth, &raw_key);
     clean.set(
         "user_api_key",
-        redact_logged_api_key(
-            &raw_key,
-            clean_key_redacted,
-            get_or_none(&persisted_metadata, "user_api_key_alias"),
-        ),
+        if dnl_alias_matches(auth, &raw_key) {
+            raw_key
+        } else {
+            redact_logged_api_key(
+                &raw_key,
+                clean_key_redacted,
+                get_or_none(&persisted_metadata, "user_api_key_alias"),
+            )
+        },
     );
     clean.set(
         "applied_guardrails",

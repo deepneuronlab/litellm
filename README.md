@@ -667,6 +667,12 @@ The Terraform modules live at [`litellm/deploy/terraform/litellm/aws/`](./litell
 1. Navigate to `litellm/ui/litellm-dashboard` (dependencies were already installed w/ `make bootstrap`)
 2. Start dashboard: `npm run dev`
 
+### DNL gateway settings
+
+Use the monolithic FastAPI proxy for `general_settings.dnl_*`. The split gateway
+and Rust-first ingress reject these settings at startup. Leave `LITELLM_RUST_FIRST`
+disabled in deployments that use DNL anonymous inference or spend-log service aliases.
+
 ### Verify Docker Image Signatures
 
 All LiteLLM Docker images published to GHCR are signed with [cosign](https://docs.sigstore.dev/cosign/overview/). Releases are signed with the key introduced in [commit `e82a3c6`](https://github.com/BerriAI/litellm/commit/e82a3c646908ba0a6ee0beddc4310d7a6cac4065).

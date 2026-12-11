@@ -383,6 +383,7 @@ async def _resolve_cursor_model_variant_before_auth(request: Request) -> None:
     tags=["responses"],
     responses=RESPONSES_API_RESPONSE_SCHEMAS,
 )
+@router.post("/openai/responses", dependencies=[Depends(user_api_key_auth)], include_in_schema=False)
 @router.post(
     "/openai/v1/responses",
     dependencies=[Depends(user_api_key_auth)],
@@ -884,6 +885,7 @@ async def cursor_chat_completions(
     responses=RESPONSES_API_RESPONSE_SCHEMAS,
     openapi_extra=_RETRIEVE_QUERY_OPENAPI,
 )
+@router.get("/openai/responses/{response_id}", dependencies=[Depends(user_api_key_auth)], include_in_schema=False)
 @router.get(
     "/openai/v1/responses/{response_id}",
     dependencies=[Depends(user_api_key_auth)],
@@ -1314,6 +1316,7 @@ async def _bill_finished_stream(
     tags=["responses"],
     responses=DELETE_RESPONSE_SCHEMAS,
 )
+@router.delete("/openai/responses/{response_id}", dependencies=[Depends(user_api_key_auth)], include_in_schema=False)
 @router.delete(
     "/openai/v1/responses/{response_id}",
     dependencies=[Depends(user_api_key_auth)],
@@ -1433,6 +1436,9 @@ async def delete_response(
     openapi_extra=_INPUT_ITEMS_QUERY_OPENAPI,
 )
 @router.get(
+    "/openai/responses/{response_id}/input_items", dependencies=[Depends(user_api_key_auth)], include_in_schema=False
+)
+@router.get(
     "/openai/v1/responses/{response_id}/input_items",
     dependencies=[Depends(user_api_key_auth)],
     tags=["responses"],
@@ -1512,6 +1518,7 @@ async def get_response_input_items(
     dependencies=[Depends(user_api_key_auth)],
     tags=["responses"],
 )
+@router.post("/openai/responses/compact", dependencies=[Depends(user_api_key_auth)], include_in_schema=False)
 @router.post(
     "/openai/v1/responses/compact",
     dependencies=[Depends(user_api_key_auth)],
@@ -1839,6 +1846,7 @@ def _responses_input_as_token_count_messages(
     dependencies=(_user_api_key_auth_dep,),
     tags=_RESPONSES_TAGS,
 )
+@router.post("/openai/responses/input_tokens", dependencies=(_user_api_key_auth_dep,), include_in_schema=False)
 @router.post(
     "/openai/v1/responses/input_tokens",
     dependencies=(_user_api_key_auth_dep,),
@@ -2010,6 +2018,9 @@ async def _responses_input_tokens(
     "/responses/{response_id}/cancel",
     dependencies=[Depends(user_api_key_auth)],
     tags=["responses"],
+)
+@router.post(
+    "/openai/responses/{response_id}/cancel", dependencies=[Depends(user_api_key_auth)], include_in_schema=False
 )
 @router.post(
     "/openai/v1/responses/{response_id}/cancel",

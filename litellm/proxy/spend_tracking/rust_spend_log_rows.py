@@ -35,6 +35,7 @@ from litellm.litellm_core_utils.secret_redaction import (
     _token_redactor,  # pyright: ignore[reportPrivateUsage]  # the row builder shares the process's compiled token redactor
 )
 from litellm.proxy._types import SpendLogsMetadata, SpendLogsPayload
+from litellm.proxy.auth.dnl_data_plane import dnl_spend_log_alias
 from litellm.proxy.route_llm_request import ProxyModelNotFoundError
 from litellm.proxy.spend_tracking.spend_logs_ledger_setting import spend_logs_ledger_enabled
 from litellm.rust_bridge import _native
@@ -201,9 +202,11 @@ def _timestamp(value: datetime) -> Mapping[str, object]:
 
 def _metadata(metadata: Mapping[str, object]) -> Mapping[str, object]:
     model_info: Final = _str_mapping(metadata.get("model_info"))
+    alias: Final = dnl_spend_log_alias(metadata)
     return {
         **_projected(metadata, _METADATA_KEYS),
         **({"model_info": _projected(model_info, _MODEL_INFO_KEYS)} if model_info is not None else {}),
+        **({"dnl_validated_spend_alias": alias} if alias is not None else {}),
     }
 
 

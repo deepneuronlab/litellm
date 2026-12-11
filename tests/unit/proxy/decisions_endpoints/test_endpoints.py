@@ -579,7 +579,7 @@ _OPENAI_FORMAT_ANSWERS: Final = [
 ]
 
 
-@pytest.mark.parametrize("endpoint", ("/v1/decisions", "/decisions"))
+@pytest.mark.parametrize("endpoint", ("/v1/decisions", "/decisions", "/openai/v1/decisions", "/openai/decisions"))
 def test_openai_format_decisions_translate_through_systemone(
     client: TestClient,
     respx_mock: respx.MockRouter,
